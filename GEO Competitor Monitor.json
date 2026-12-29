@@ -1,0 +1,574 @@
+{
+  "name": "GEO Competitor Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "5569386e-5093-4e65-bc8b-259bce0329f4",
+      "name": "Weekly Trigger (Mon 9 AM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nreturn [\n  { json: { Competitor: 'Claude', URL: 'https://www.anthropic.com/pricing' } },\n  { json: { Competitor: 'ChatGPT', URL: 'https://openai.com/chatgpt/pricing/' } },\n  { json: { Competitor: 'Cursor', URL: 'https://www.cursor.com/pricing' } }\n];"
+      },
+      "id": "7f948cdb-d80d-4e71-8de1-5d26228b1fde",
+      "name": "Target URLs List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.URL }}",
+        "options": {}
+      },
+      "id": "70fa7a27-2f44-408e-927b-601900fce5d6",
+      "name": "Fetch Competitor Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all();\nconst results = [];\n\nfor (const item of allItems) {\n  const html = item.json.data || '';\n\n  const cleanText = html\n    .replace(/<script[\\s\\S]*?<\\/script>/gi, '')\n    .replace(/<style[\\s\\S]*?<\\/style>/gi, '')\n    .replace(/<svg[\\s\\S]*?<\\/svg>/gi, '')\n    .replace(/<[^>]+>/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim()\n    .slice(0, 15000);\n\n  results.push({ json: { text: cleanText } });\n}\n\nreturn results;"
+      },
+      "id": "22af7256-f192-4f4a-90bc-70e92089c801",
+      "name": "Clean HTML & Extract Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "claude-haiku-5-5",
+          "mode": "list",
+          "cachedResultName": "claude-haiku-5-5"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "You are a senior SEO, GEO (Generative Engine Optimization), and competitive intelligence analyst covering AI productivity and developer tools.\nAnalyze the plain-text content of the competitor's pricing webpage provided by the user.\n\nReturn ONLY a valid JSON object with no Markdown formatting (no ```json fences), preamble, or closing text. Use this exact schema:\n{\n  \"core_tiers\": \"Concise single-line summary of key pricing tiers and rates (e.g., 'Free $0 | Pro $20/mo | Team $30/user/mo')\",\n  \"geo_score\": 7,\n  \"priority\": \"High\",\n  \"executive_summary\": \"One concise sentence summarizing the page's positioning and AI-search readiness.\",\n  \"action_items\": [\n    {\n      \"action_type\": \"Schema\",\n      \"opportunity\": \"One concise, specific GEO/SEO action item based on gaps found on this page.\",\n      \"estimated_impact\": \"High\",\n      \"owner\": \"Web Dev\"\n    }\n  ]\n}\nRules:\n- geo_score must be an integer from 1 to 10 (10 = fully crawlable pricing table, SSR FAQs, clear limits, explicit definitions).\n- priority must be one of: High, Medium, Low.\n- Provide exactly 3 distinct objects in action_items.\n- action_type must be one of: Schema, Content, Pricing_Table, FAQ.\n- estimated_impact must be one of: High, Medium, Low.\n- owner must be one of: SEO/GEO Lead, Product Marketing, Web Dev, Content."
+            },
+            {
+              "content": "={{ $json.text }}"
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 4096
+        }
+      },
+      "id": "7e7b500f-ce9a-4030-8bfc-bd024b50404d",
+      "name": "Claude: GEO & Pricing Analyst",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        896,
+        0
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nconst allInputs = $input.all();\nconst targets = $('Target URLs List').all();\nconst today = new Date().toISOString().split('T')[0];\nconst results = [];\n\nfor (let i = 0; i < allInputs.length; i++) {\n  const content = allInputs[i].json.content || [];\n  const textBlock = content.find(c => c.type === 'text');\n  if (!textBlock) continue;\n\n  const parsed = JSON.parse(textBlock.text.trim());\n  const items = parsed.action_items || [];\n  const competitorName = targets[i]?.json?.Competitor || 'Unknown';\n\n  for (const item of items) {\n    results.push({\n      json: {\n        Run_Date: today,\n        Competitor: competitorName,\n        Action_Type: item.action_type,\n        Opportunity: item.opportunity,\n        Estimated_Impact: item.estimated_impact,\n        Owner: item.owner,\n        Status: 'Open'\n      }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "id": "c3e0f8c3-1655-43d5-9c1b-d2094505deab",
+      "name": "Split Action Items (1-to-3)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1cFqCZy2hKqwvePju4MnKotJ7wme0ZD8y2MadqOfrezU",
+          "mode": "list",
+          "cachedResultName": "GEO_Competitor_Monitor",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cFqCZy2hKqwvePju4MnKotJ7wme0ZD8y2MadqOfrezU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 636739097,
+          "mode": "list",
+          "cachedResultName": "Action_Items",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cFqCZy2hKqwvePju4MnKotJ7wme0ZD8y2MadqOfrezU/edit#gid=636739097"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Run_Date",
+              "displayName": "Run_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Competitor",
+              "displayName": "Competitor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Action_Type",
+              "displayName": "Action_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Opportunity",
+              "displayName": "Opportunity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Estimated_Impact",
+              "displayName": "Estimated_Impact",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Owner",
+              "displayName": "Owner",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "919c625a-9de9-4e4f-bca6-0853d307cc6c",
+      "name": "Save to Action_Items Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1488,
+        128
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "TKBSjghMA7pQgE4G",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nconst allInputs = $input.all();\nconst targets = $('Target URLs List').all();\nconst today = new Date().toISOString().split('T')[0];\nconst results = [];\n\nfor (let i = 0; i < allInputs.length; i++) {\n  const content = allInputs[i].json.content || [];\n  const textBlock = content.find(c => c.type === 'text');\n  if (!textBlock) continue;\n\n  const parsed = JSON.parse(textBlock.text.trim());\n  const competitorName = targets[i]?.json?.Competitor || 'Unknown';\n  const competitorUrl = targets[i]?.json?.URL || '';\n\n  results.push({\n    json: {\n      Run_Date: today,\n      Competitor: competitorName,\n      URL: competitorUrl,\n      Core_Tiers: parsed.core_tiers,\n      GEO_Score: parsed.geo_score,\n      Priority: parsed.priority,\n      Executive_Summary: parsed.executive_summary\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "a081acb6-9e50-4f97-b8d4-989fcacdf631",
+      "name": "Parse Competitor Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1cFqCZy2hKqwvePju4MnKotJ7wme0ZD8y2MadqOfrezU",
+          "mode": "list",
+          "cachedResultName": "GEO_Competitor_Monitor",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cFqCZy2hKqwvePju4MnKotJ7wme0ZD8y2MadqOfrezU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Competitors",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1cFqCZy2hKqwvePju4MnKotJ7wme0ZD8y2MadqOfrezU/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Run_Date",
+              "displayName": "Run_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Competitor",
+              "displayName": "Competitor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "URL",
+              "displayName": "URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Core_Tiers",
+              "displayName": "Core_Tiers",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "GEO_Score",
+              "displayName": "GEO_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Priority",
+              "displayName": "Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Executive_Summary",
+              "displayName": "Executive_Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "e7dee73e-159b-4bbb-bf1b-6e0a847f608f",
+      "name": "Save to Competitors Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1488,
+        -160
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "TKBSjghMA7pQgE4G",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "df1dbc0c-c55d-4622-a2c8-114afe42bd35",
+              "leftValue": "={{ $json.GEO_Score }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "aa4f7486-eeab-41a6-b298-1fec03c175c2",
+      "name": "GEO Score < 7?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1712,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "claude-haiku-5-5",
+          "mode": "list",
+          "cachedResultName": "claude-haiku-5-5"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a technical SEO and GEO (Generative Engine Optimization) engineer.\nA competitor pricing page scored low on AI search readiness. Based on the competitor summary below, generate ONE ready-to-paste FAQPage JSON-LD <script> block (3 concise Q&As) that directly addresses pricing, plan limits, and free-trial clarity so AI search engines (ChatGPT, Perplexity, Google AI Overview) can cite it accurately.\n\nCompetitor: {{ $json.Competitor }}\nURL: {{ $json.URL }}\nCore Tiers: {{ $json.Core_Tiers }}\nGEO Score: {{ $json.GEO_Score }}/10\nExecutive Summary: {{ $json.Executive_Summary }}\n\nReturn ONLY the raw <script type=\"application/ld+json\">...</script> HTML block with no Markdown fences (no ```html), preamble, or closing explanation."
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 2048
+        }
+      },
+      "id": "6be5be38-3cb6-449e-b366-1e4983256ece",
+      "name": "Claude: Draft FAQ Schema",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        1936,
+        -176
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "cc9404@nyu.edu",
+        "subject": "=[GEO Alert] {{ $(\"GEO Score < 7?\").item.json.Competitor }} scored {{ $(\"GEO Score < 7?\").item.json.GEO_Score }}/10",
+        "emailType": "text",
+        "message": "=Hi Ethan,  A competitor pricing page scored below your GEO threshold (7/10) during today's automated check.  Competitor: {{ $(\"GEO Score < 7?\").item.json.Competitor }} URL: {{ $(\"GEO Score < 7?\").item.json.URL }} GEO Score: {{ $(\"GEO Score < 7?\").item.json.GEO_Score }}/10 Priority: {{ $(\"GEO Score < 7?\").item.json.Priority }}  Core Tiers: {{ $(\"GEO Score < 7?\").item.json.Core_Tiers }}  Executive Summary: {{ $(\"GEO Score < 7?\").item.json.Executive_Summary }}  Check the Action_Items tab in GEO_Competitor_Monitor for the full 3-step optimization breakdown.  Suggested FAQ schema: {{ $json.content.find(c => c.type === \"text\").text }}",
+        "options": {}
+      },
+      "id": "dcc6c5b8-2c99-4672-a6d2-958bc2589d17",
+      "name": "Send Low-Score Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.3,
+      "position": [
+        2272,
+        -176
+      ],
+      "webhookId": "613340b2-77e3-422d-b012-018dc3354f72",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "9o3lkgz8uKX2a0H8",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Weekly Trigger (Mon 9 AM)": {
+      "main": [
+        [
+          {
+            "node": "Target URLs List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Target URLs List": {
+      "main": [
+        [
+          {
+            "node": "Fetch Competitor Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Competitor Page": {
+      "main": [
+        [
+          {
+            "node": "Clean HTML & Extract Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean HTML & Extract Text": {
+      "main": [
+        [
+          {
+            "node": "Claude: GEO & Pricing Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude: GEO & Pricing Analyst": {
+      "main": [
+        [
+          {
+            "node": "Split Action Items (1-to-3)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Parse Competitor Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Action Items (1-to-3)": {
+      "main": [
+        [
+          {
+            "node": "Save to Action_Items Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Competitor Summary": {
+      "main": [
+        [
+          {
+            "node": "Save to Competitors Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Competitors Sheet": {
+      "main": [
+        [
+          {
+            "node": "GEO Score < 7?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GEO Score < 7?": {
+      "main": [
+        [
+          {
+            "node": "Claude: Draft FAQ Schema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude: Draft FAQ Schema": {
+      "main": [
+        [
+          {
+            "node": "Send Low-Score Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "37f5b53a-4514-4889-baf1-6b5ff635000a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "fe90d049bfad45d2eef75d2c119a4d23a2eb88fcb5872fc96b3ec750e859f25c"
+  },
+  "nodeGroups": [],
+  "id": "idj0n6Bh7am36Tgw",
+  "tags": []
+}
