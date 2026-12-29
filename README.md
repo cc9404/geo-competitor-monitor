@@ -4,7 +4,7 @@ An **11-node n8n & Anthropic Claude workflow** that monitors pricing pages and *
 
 ![n8n End-to-End Workflow Overview](./assets/workflow_overview.png)
 
-> 📄 **Case Study Deck:** [View the 10-Slide Portfolio Deck (PDF)](./docs/GEO%20Competitor%20Monitor_%20Agentic%20Marketing%20Automation.pdf)
+> 📄 **Case Study Deck:** [`View the 10-Slide Portfolio Deck (PDF)`](./docs/GEO%20Competitor%20Monitor_%20Agentic%20Marketing%20Automation.pdf)
 >
 > ⚙️ **Importable Workflow:** [`workflow/GEO_Competitor_Monitor.json`](./workflow/GEO_Competitor_Monitor.json)
 
